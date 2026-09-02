@@ -1,0 +1,2 @@
+scrapegraph-project/*
+!scrapegraph-project/scraper.py
