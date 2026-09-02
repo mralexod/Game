@@ -19,6 +19,17 @@ load_dotenv()
 CSV_PATH = Path(__file__).resolve().parent / "leads.csv"
 CSV_FIELDS = ["url", "company_name", "contact_name", "email", "prompt"]
 
+PROVIDERS = {
+    "openai": {
+        "env_var": "OPENAI_API_KEY",
+        "default_model": "gpt-4o-mini",
+    },
+    "anthropic": {
+        "env_var": "ANTHROPIC_API_KEY",
+        "default_model": "claude-sonnet-4-20250514",
+    },
+}
+
 
 class Lead(BaseModel):
     company_name: Optional[str] = Field(
@@ -39,13 +50,33 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("url", help="URL страницы для анализа")
     parser.add_argument("prompt", help="Текстовый запрос (prompt) для LLM")
+    parser.add_argument(
+        "--provider",
+        choices=sorted(PROVIDERS),
+        default="openai",
+        help="Провайдер LLM (по умолчанию: openai)",
+    )
+    parser.add_argument(
+        "--model",
+        default=None,
+        help=(
+            "Название модели без префикса провайдера "
+            "(по умолчанию используется дефолтная модель провайдера)"
+        ),
+    )
     return parser.parse_args()
 
 
-def build_graph(url: str, prompt: str) -> SmartScraperGraph:
-    api_key = os.getenv("OPENAI_API_KEY")
+def build_graph(url: str, prompt: str, provider: str, model: Optional[str]) -> SmartScraperGraph:
+    provider_config = PROVIDERS[provider]
+    api_key = os.getenv(provider_config["env_var"])
     if not api_key:
-        sys.exit("Ошибка: переменная окружения OPENAI_API_KEY не задана.")
+        sys.exit(
+            f"Ошибка: переменная окружения {provider_config['env_var']} "
+            f"не задана (нужна для провайдера '{provider}')."
+        )
+
+    model_name = model or provider_config["default_model"]
 
     full_prompt = (
         f"{prompt}\n\n"
@@ -57,7 +88,7 @@ def build_graph(url: str, prompt: str) -> SmartScraperGraph:
     graph_config = {
         "llm": {
             "api_key": api_key,
-            "model": "openai/gpt-4o-mini",
+            "model": f"{provider}/{model_name}",
         },
         "verbose": False,
         "headless": True,
@@ -82,7 +113,7 @@ def append_to_csv(row: dict) -> None:
 
 def main() -> None:
     args = parse_args()
-    graph = build_graph(args.url, args.prompt)
+    graph = build_graph(args.url, args.prompt, args.provider, args.model)
     result = graph.run()
 
     row = {
